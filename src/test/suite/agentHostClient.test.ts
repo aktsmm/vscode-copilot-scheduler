@@ -54,9 +54,17 @@ async function startFakeHost(
   behaviour: {
     finish?: (
       send: (action: Record<string, unknown>, rejectionReason?: string) => void,
+      context: {
+        turnId: string;
+        chatUri: string;
+        clientId: string;
+        sendSession: (action: Record<string, unknown>) => void;
+      },
     ) => void;
     cancel?: (send: (action: Record<string, unknown>) => void) => void;
     acceptStart?: boolean;
+    clientTools?: "ignore" | "reject";
+    failToolComplete?: boolean;
     missingSessions?: boolean;
     missingSessionCode?: number;
     sessionPages?: Array<{
@@ -86,6 +94,7 @@ async function startFakeHost(
   const sessionChats = new Map<string, string>();
   const pending = new Map<string, Array<{ id: string; kind: string }>>();
   const active = new Map<string, string>();
+  const activeClients = new Map<string, unknown[]>();
   const turns = new Map<string, Array<{ id: string; state: string }>>();
   let nextChat = 0;
   let nextTurn = 0;
@@ -251,6 +260,7 @@ async function startFakeHost(
                     ...(isSession
                       ? behaviour.sessionState
                       : behaviour.chatState),
+                    ...(isSession ? { activeClients: activeClients.get(channel) ?? [] } : {}),
                   },
                 },
               });
@@ -258,14 +268,37 @@ async function startFakeHost(
           }
           break;
         case "dispatchAction": {
-          reply(null);
+          if (
+            (message.params.action as { type?: string }).type === "chat/toolCallComplete" &&
+            behaviour.failToolComplete
+          ) {
+            socket.send(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: message.id,
+                error: { code: -32000, message: "refused" },
+              }),
+            );
+          } else {
+            reply(null);
+          }
           const channel = message.params.channel as string;
           const action = message.params.action as {
             type: string;
             turnId?: string;
             id?: string;
           };
-          if (action.type === "chat/turnCancelled" && behaviour.cancel) {
+          if (action.type === "session/activeClientSet" && channel.startsWith("ahp-session:")) {
+            const client = (action as { activeClient?: unknown }).activeClient;
+            const clientSeq = message.params.clientSeq;
+            if (behaviour.clientTools === "reject" && typeof clientSeq === "number") {
+              notify(channel, action, "client tools rejected", { clientId, clientSeq });
+            } else if (behaviour.clientTools !== "ignore") {
+              activeClients.set(channel, [client]);
+            }
+          } else if (action.type === "session/activeClientRemoved") {
+            activeClients.delete(channel);
+          } else if (action.type === "chat/turnCancelled" && behaviour.cancel) {
             behaviour.cancel((next) =>
               notify(channel, { turnId: action.turnId, ...next }),
             );
@@ -343,7 +376,15 @@ async function startFakeHost(
               };
               if (behaviour.acceptStart !== false) send({ type: "chat/turnStarted" });
               if (behaviour.finish) {
-                behaviour.finish(send);
+                const sessionUri = [...sessionChats.entries()].find(
+                  ([, chat]) => chat === channel,
+                )?.[0];
+                behaviour.finish(send, {
+                  turnId,
+                  chatUri: channel,
+                  clientId,
+                  sendSession: (next) => notify(sessionUri ?? channel, next),
+                });
               } else {
                 send({ type: "chat/usage", usage: { model: "claude-sonnet-5.5" } });
                 send({ type: "chat/turnComplete" });
@@ -1287,6 +1328,157 @@ suite("Agent Host client", () => {
     } finally {
       release();
       await host.close();
+    }
+  });
+
+  const dispatchedTypes = (host: FakeHost): string[] =>
+    host.calls
+      .filter((call) => call.method === "dispatchAction")
+      .map((call) => (call.params.action as { type: string }).type);
+
+  const clientToolCall = (
+    context: { turnId: string; chatUri: string; clientId: string },
+    overrides: { turnId?: string; toolName?: string } = {},
+  ) => ({
+    type: "session/inputNeededSet",
+    request: {
+      id: "toolClientExecution:call-1",
+      kind: "toolClientExecution",
+      chat: context.chatUri,
+      turnId: overrides.turnId ?? context.turnId,
+      clientId: context.clientId,
+      toolCall: {
+        toolCallId: "call-1",
+        toolName: overrides.toolName ?? "probe",
+        toolInput: '{"a":1}',
+      },
+    },
+  });
+
+  test("offers client tools before the message and answers the turn's tool call", async () => {
+    const executed: unknown[] = [];
+    const host: FakeHost = await startFakeHost(tmp, {
+      finish: (send, context) => {
+        context.sendSession(clientToolCall(context));
+        const timer = setInterval(() => {
+          if (!dispatchedTypes(host).includes("chat/toolCallComplete")) return;
+          clearInterval(timer);
+          send({ type: "chat/turnComplete" });
+        }, 5);
+      },
+    });
+    try {
+      await runAgentHostTurn({
+        ...baseRequest(host.endpoint),
+        clientTools: {
+          definitions: [{ name: "probe" }],
+          execute: async (name, input) => {
+            executed.push([name, input]);
+            return { success: true, text: '{"ok":true}' };
+          },
+        },
+      });
+      const types = dispatchedTypes(host);
+      assert.ok(types.indexOf("session/activeClientSet") >= 0);
+      assert.ok(types.indexOf("session/activeClientSet") < types.indexOf("chat/pendingMessageSet"));
+      assert.deepStrictEqual(executed, [["probe", { a: 1 }]]);
+      const completion = host.calls.find(
+        (call) =>
+          call.method === "dispatchAction" &&
+          (call.params.action as { type: string }).type === "chat/toolCallComplete",
+      );
+      assert.strictEqual(
+        (completion?.params.action as { result: { success: boolean } }).result.success,
+        true,
+      );
+      assert.strictEqual(types.at(-1), "session/activeClientRemoved");
+    } finally {
+      await host.close();
+    }
+  });
+
+  test("does not run a tool call of another turn and registers nothing unless asked", async () => {
+    const executed: unknown[] = [];
+    const host: FakeHost = await startFakeHost(tmp, {
+      finish: (send, context) => {
+        context.sendSession(clientToolCall(context, { turnId: "turn-other" }));
+        const timer = setInterval(() => {
+          if (!dispatchedTypes(host).includes("chat/toolCallComplete")) return;
+          clearInterval(timer);
+          send({ type: "chat/turnComplete" });
+        }, 5);
+      },
+    });
+    try {
+      await runAgentHostTurn({
+        ...baseRequest(host.endpoint),
+        clientTools: {
+          definitions: [{ name: "probe" }],
+          execute: async (name) => {
+            executed.push(name);
+            return { success: true, text: "ok" };
+          },
+        },
+      });
+      assert.deepStrictEqual(executed, []);
+    } finally {
+      await host.close();
+    }
+
+    const plain = await startFakeHost(tmp);
+    try {
+      await runAgentHostTurn(baseRequest(plain.endpoint));
+      assert.ok(!dispatchedTypes(plain).some((type) => type.startsWith("session/activeClient")));
+    } finally {
+      await plain.close();
+    }
+  });
+
+  test("ends the run when a tool result cannot be delivered to the host", async () => {
+    const host: FakeHost = await startFakeHost(tmp, {
+      failToolComplete: true,
+      finish: (_send, context) => {
+        context.sendSession(clientToolCall(context));
+      },
+      cancel: (send) => send({ type: "chat/turnCancelled" }),
+    });
+    try {
+      await assert.rejects(
+        runAgentHostTurn({
+          ...baseRequest(host.endpoint),
+          clientTools: {
+            definitions: [{ name: "probe" }],
+            execute: async () => ({ success: true, text: "ok" }),
+          },
+        }),
+        (error: unknown) =>
+          error instanceof AgentHostError && error.turnOutcome === "cancelled",
+      );
+      assert.ok(dispatchedTypes(host).includes("chat/turnCancelled"));
+      assert.strictEqual(dispatchedTypes(host).at(-1), "session/activeClientRemoved");
+    } finally {
+      await host.close();
+    }
+  });
+
+  test("refuses to run when the host does not take the client tools, before sending anything", async () => {
+    for (const clientTools of ["ignore", "reject"] as const) {
+      const host = await startFakeHost(tmp, { clientTools });
+      try {
+        await assert.rejects(
+          runAgentHostTurn({
+            ...baseRequest(host.endpoint),
+            clientTools: {
+              definitions: [{ name: "probe" }],
+              execute: async () => ({ success: true, text: "ok" }),
+            },
+          }),
+          (error: unknown) => error instanceof AgentHostError && error.kind === "unsupported",
+        );
+        assert.ok(!dispatchedTypes(host).includes("chat/pendingMessageSet"));
+      } finally {
+        await host.close();
+      }
     }
   });
 

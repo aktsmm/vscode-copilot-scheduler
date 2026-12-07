@@ -318,6 +318,22 @@ suite("taskMutationService model resolution", () => {
     assert.strictEqual(fake.lastCreateInput, undefined);
   });
 
+  test("updateTask refuses to bind a task that may use scheduler tools to an existing chat", async () => {
+    const fake = new FakeScheduleManager();
+    const c = createLmToolMutationClient({
+      scheduleManager: fake as unknown as ScheduleManager,
+      resolveTargetChatBinding: async () => ({ title: "x" }),
+    });
+    const created = await c.createTask({ ...baseInput(), enabled: false });
+    assertOk(created);
+    // The flag is set from the task editor, never through the tool.
+    await fake.updateTask(created.task.id, { allowSchedulerTools: true });
+    const before = fake.lastUpdates;
+    assertFail(await c.updateTask(created.task.id, { targetChatId: chatId }));
+    assert.strictEqual(fake.lastUpdates, before);
+    assertOk(await c.updateTask(created.task.id, { name: "renamed" }));
+  });
+
   test("createTask passes only model selection fields to the resolver", async () => {
     const fake = new FakeScheduleManager();
     const delegate = catalogResolver([fakeModel()]);

@@ -5,6 +5,12 @@ All notable changes to the "Copilot Scheduler" extension will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.27.0] - 2026-12-08
+
+### Added
+
+- A scheduled run can now use the Scheduler's own tools (#22). Turn on **Let this task use scheduler tools** in the task's Advanced section (off by default, task editor only) and the run's Agent Host session gets `scheduler_query` (read-only) and `scheduler_manage`, so a cheap daily check can create a one-time task on a stronger model only when there is work. `scheduler_manage` is limited to creating one-time workspace tasks (`runAt` required, deleted after they run, never bound to an existing chat, at most 3 per run) and deleting tasks created by the same run; created tasks cannot use the tools themselves. The tools are registered as client tools of the Agent Host session, so the task must run through the Agent Host in a new session. It fails, instead of falling back, with the Chat route, the Copilot CLI, an existing chat, a continued session or no Agent Host. Saving a task that combines the option with the Copilot CLI or an existing chat is refused, and a task that is saved just as the run ends is removed again.
+
 ## [1.25.2] - 2026-11-27
 
 ### Fixed

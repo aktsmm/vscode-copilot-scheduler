@@ -2639,6 +2639,10 @@ suite("SchedulerWebview Script Contract Tests", () => {
       "useCopilotCli: getUseCopilotCliForSubmit(),",
       "if (useCopilotCliInput) useCopilotCliInput.checked = false;",
       "useCopilotCliInput.checked = task.useCopilotCli === true;",
+      'var allowSchedulerToolsInput = document.getElementById("allow-scheduler-tools");',
+      "allowSchedulerTools: source.allowSchedulerTools === true,",
+      "if (allowSchedulerToolsInput) allowSchedulerToolsInput.checked = false;",
+      "allowSchedulerToolsInput.checked = task.allowSchedulerTools === true;",
     ]) {
       assert.ok(
         sourceContainsToken(script, token),
@@ -2649,6 +2653,8 @@ suite("SchedulerWebview Script Contract Tests", () => {
     assert.ok(html.includes("strings.webviewModelFallbackNote"));
     assert.ok(html.includes('id="use-copilot-cli"'));
     assert.ok(html.includes("strings.webviewUseCopilotCliNote"));
+    assert.ok(html.includes('id="allow-scheduler-tools"'));
+    assert.ok(html.includes("strings.webviewAllowSchedulerToolsNote"));
 
     // "Test prompt" must take the same route as the saved task, or testing would not show what a run does.
     const testPromptStart = script.indexOf('type: "testPrompt"');
@@ -2658,6 +2664,11 @@ suite("SchedulerWebview Script Contract Tests", () => {
       script
         .slice(testPromptStart, testPromptEnd)
         .includes("useCopilotCli: getUseCopilotCliForSubmit(),"),
+    );
+    assert.ok(
+      script
+        .slice(testPromptStart, testPromptEnd)
+        .includes('getSavedTaskField("allowSchedulerTools", false) === true'),
     );
     const webviewHost = fs.readFileSync(
       path.resolve(__dirname, "../../../src/schedulerWebview.ts"),
@@ -2670,6 +2681,12 @@ suite("SchedulerWebview Script Contract Tests", () => {
         .slice(hostStart)
         .split(/\n\s*(?:case |default:)/, 1)[0]
         .includes("message.useCopilotCli === true"),
+    );
+    assert.ok(
+      webviewHost
+        .slice(hostStart)
+        .split(/\n\s*(?:case |default:)/, 1)[0]
+        .includes("message.allowSchedulerTools === true"),
     );
   });
 
@@ -3539,6 +3556,7 @@ suite("SchedulerWebview Script Contract Tests", () => {
         modelFallbackInput: null,
         agentHostModelSelect: { value: hostId },
         preventAgentHostFallbackInput: { checked: guard },
+        allowSchedulerToolsInput: { checked: true },
         useCopilotCliInput:
           cliChecked === undefined ? null : { checked: cliChecked },
         taskTimeoutModeSelect: null,
@@ -3589,6 +3607,7 @@ suite("SchedulerWebview Script Contract Tests", () => {
       assert.strictEqual(posted[0].type, editing ? "updateTask" : "createTask");
       assert.strictEqual(posted[0].data.agentHostModelId, hostId);
       assert.strictEqual(posted[0].data.preventAgentHostFallback, guard);
+      assert.strictEqual(posted[0].data.allowSchedulerTools, true);
       if (editing) {
         for (const field of ["modelFallback", "autoMode", "chatSession"]) {
           assert.ok(!Object.hasOwn(posted[0].data, field), field);
@@ -3692,6 +3711,7 @@ suite("SchedulerWebview Script Contract Tests", () => {
           modelFallbackInput: null,
           agentHostModelSelect: null,
           preventAgentHostFallbackInput: null,
+          allowSchedulerToolsInput: null,
           useCopilotCliInput: null,
         taskTimeoutModeSelect: null,
         taskTimeoutMinutesInput: null,

@@ -76,6 +76,31 @@ export const messages = {
       "A task bound to an existing chat requires the Agent Host route. No message was sent.",
       "既存チャットに紐付けたタスクには Agent Host 経路が必要です。メッセージは送信されていません。",
     ),
+  schedulerToolsRequireAgentHost: () =>
+    t(
+      "A task that may use scheduler tools must run through the Agent Host in a new session, not through the Chat route, the Copilot CLI, a continued session, or an existing chat. No message was sent.",
+      "スケジューラのツールを使うタスクは、Chat 経路・Copilot CLI・continue（既存）セッション・既存チャットではなく、Agent Host の新しいセッションで実行する必要があります。メッセージは送信されていません。",
+    ),
+  schedulerToolsRequireNewSession: () =>
+    t(
+      "A task that may use scheduler tools cannot be bound to an existing chat.",
+      "スケジューラのツールを使うタスクは、既存チャットに紐付けられません。",
+    ),
+  schedulerToolsUnavailable: () =>
+    t(
+      "The scheduler tools are not available in this window. No message was sent.",
+      "このウィンドウではスケジューラのツールを使えません。メッセージは送信されていません。",
+    ),
+  labelAllowSchedulerTools: () =>
+    t(
+      "Let this task use scheduler tools (read tasks, create one-time tasks)",
+      "このタスクにスケジューラのツールを許可する（タスクの参照、1 回限りのタスクの作成）",
+    ),
+  webviewAllowSchedulerToolsNote: () =>
+    t(
+      "The agent can read every scheduled task, including its prompt, and create up to 3 one-time workspace tasks per run (deleted after they run), without asking. Created tasks cannot use scheduler tools themselves.       Needs the Agent Host and copilotScheduler.lmTools.enableWriteTools. Not available for tasks bound to an existing chat, continued in an earlier session, or run with the Copilot CLI.",
+            "エージェントは、プロンプトを含むすべてのタスクを参照でき、確認なしで 1 回の実行につき最大 3 件の 1 回限りのワークスペースタスク（実行後に削除）を作成できます。作成されたタスクはスケジューラのツールを使えません。Agent Host と copilotScheduler.lmTools.enableWriteTools が必要です。既存チャットへの紐付け、以前のセッションの continue、Copilot CLI での実行とは併用できません。",
+    ),
   lmToolRunConfirmation: (name: string, afterRun?: "disable" | "delete") =>
     afterRun
       ? t(

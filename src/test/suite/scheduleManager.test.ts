@@ -9,6 +9,10 @@ import "./tempFolderGuard";
 import { messages } from "../../i18n";
 import { getFirstDistinctCronRuns } from "../../cronExpressions";
 import { createSchedulerRunTaskTool } from "../../lmTools/tools/runTask";
+import { createSchedulerQueryTool } from "../../lmTools/tools/query";
+import { createSchedulerManageTool } from "../../lmTools/tools/manage";
+import { createAgentHostSchedulerTools } from "../../lmTools/agentHostSchedulerTools";
+import { createLmToolMutationClient } from "../../taskMutationService";
 import { createPromptBlockedError } from "../../promptExecutionErrors";
 import { CopilotExecutor } from "../../copilotExecutor";
 
@@ -2865,6 +2869,127 @@ suite("ScheduleManager Auto Mode Tests", () => {
         manager.updateTask(created.id, { agentHostModelId: hostId }),
         /model|モデル/i,
       );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    }
+  });
+
+  test("scheduler tool access persists, copies, clears, and an unreadable value stays closed", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-scheduler-"));
+    try {
+      const manager = new ScheduleManager(createMockContext(tmp));
+      const base = {
+        prompt: "synthetic",
+        cronExpression: "0 * * * *",
+        scope: "global" as const,
+        promptSource: "inline" as const,
+        enabled: false,
+      };
+      const plain = await manager.createTask({ ...base, name: "plain" });
+      assert.strictEqual(plain.allowSchedulerTools, undefined);
+      assert.strictEqual(
+        (await manager.createTask({ ...base, name: "text", allowSchedulerTools: "true" as unknown as boolean }))
+          .allowSchedulerTools,
+        undefined,
+      );
+
+      const created = await manager.createTask({ ...base, name: "tools", allowSchedulerTools: true });
+      assert.strictEqual(created.allowSchedulerTools, true);
+      const file = path.join(tmp, "scheduledTasks.json");
+      const read = () => JSON.parse(fs.readFileSync(file, "utf8")) as ScheduledTask[];
+      assert.strictEqual(read().find((task) => task.id === created.id)?.allowSchedulerTools, true);
+      assert.strictEqual((await manager.duplicateTask(created.id))?.allowSchedulerTools, true);
+      assert.strictEqual(
+        (await manager.updateTask(created.id, { name: "renamed" }))?.allowSchedulerTools,
+        true,
+      );
+      assert.strictEqual(
+        (await manager.updateTask(created.id, { allowSchedulerTools: false }))?.allowSchedulerTools,
+        undefined,
+      );
+      assert.strictEqual(
+        (await manager.updateTask(plain.id, { allowSchedulerTools: true }))?.allowSchedulerTools,
+        true,
+      );
+
+      const tasks = read();
+      assert.strictEqual(tasks.find((task) => task.id === plain.id)?.allowSchedulerTools, true);
+      const rawTask = {
+        ...tasks.find((task) => task.id === plain.id)!,
+        id: "t-unreadable-tools",
+        allowSchedulerTools: "yes",
+      };
+      const reloaded = new ScheduleManager(
+        createMockContextWithGlobalTasks(fs.mkdtempSync(path.join(tmp, "seed-")), [rawTask]),
+      );
+      assert.strictEqual(reloaded.getTask(rawTask.id)?.allowSchedulerTools, undefined);
+      await waitForStartupSave(reloaded);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    }
+  });
+
+  test("the real scheduler tools work through the Agent Host adapter with the packaged schemas", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-scheduler-"));
+    try {
+      const manager = new ScheduleManager(createMockContext(tmp));
+      const manifest = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"),
+      ) as { contributes: { languageModelTools: Array<{ name: string; inputSchema: any }> } };
+      const provider = createAgentHostSchedulerTools({
+        query: createSchedulerQueryTool(manager),
+        manage: createSchedulerManageTool(
+          manager,
+          createLmToolMutationClient({ scheduleManager: manager }),
+          async () => ({ ok: false, reason: "executorUnavailable" }),
+        ),
+        manifestTools: manifest.contributes.languageModelTools,
+        listTaskIds: () => manager.getAllTasks().map((task) => task.id),
+      });
+      const signal = new AbortController().signal;
+      const run = async (name: string, input: unknown) => {
+        const result = await provider.execute(name, input, signal);
+        return { success: result.success, body: JSON.parse(result.text) as Record<string, any> };
+      };
+
+      // What the model is offered is built from the packaged schema, never wider than it.
+      const packaged = manifest.contributes.languageModelTools;
+      const queryKinds = packaged.find((tool) => tool.name === "scheduler_query")!.inputSchema.properties.kind.enum;
+      const offered = provider.definitions.find((tool) => tool.name === "scheduler_query")!.inputSchema!.properties!
+        .kind as { enum: string[] };
+      assert.ok(offered.enum.every((kind) => queryKinds.includes(kind)));
+      const manageTask = packaged.find((tool) => tool.name === "scheduler_manage")!.inputSchema.properties.task.properties;
+      assert.ok(!("allowSchedulerTools" in manageTask), "the option must not be settable through the Chat tools");
+
+      const listed = await run("scheduler_query", { kind: "list" });
+      assert.strictEqual(listed.success, true);
+      assert.deepStrictEqual(listed.body.tasks, []);
+      assert.strictEqual((await run("scheduler_query", { kind: "list_sessions" })).success, false);
+
+      const created = await run("scheduler_manage", {
+        action: "create",
+        task: { name: "child", prompt: "do it", runAt: "2030-01-01T09:00:00+09:00", enabled: false },
+      });
+      const tasks = manager.getAllTasks();
+      if (created.success) {
+        // A window with a folder open: the task is what the adapter forces it to be.
+        assert.strictEqual(tasks.length, 1);
+        assert.strictEqual(tasks[0].scope, "workspace");
+        assert.strictEqual(tasks[0].afterRun, "delete");
+        assert.strictEqual(tasks[0].chatSession, "new");
+        assert.strictEqual(tasks[0].allowSchedulerTools, undefined);
+        assert.strictEqual((await run("scheduler_manage", { action: "delete", id: tasks[0].id })).success, true);
+        assert.strictEqual(manager.getAllTasks().length, 0);
+      } else {
+        // Without an open folder nothing is saved and the failure is reported as one.
+        assert.strictEqual(tasks.length, 0);
+        assert.strictEqual(created.body.ok, false);
+      }
+      assert.strictEqual(
+        (await run("scheduler_manage", { action: "create", task: { name: "x", prompt: "y", cronExpression: "* * * * *" } })).success,
+        false,
+      );
+      await waitForStartupSave(manager);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
     }

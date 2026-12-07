@@ -120,6 +120,18 @@ Copilot Chat のエージェントモードでは、`#` 参照でスケジュー
 
 単発タスクの手動実行後、ツールは `enabledStateChanged` と `taskDeleted` を返します。実行済みの単発タスクは `oneTimeCompleted` と再設定の案内を返し、再送信しません。
 
+### スケジュール実行からスケジューラのツールを使う
+
+スケジュール実行は専用の Agent Host セッションで動くため、上記の `#scheduler_*` ツール（VS Code Chat に登録されたもの）は見えません。たとえば「毎日の軽い判定タスクが、作業があるときだけ上位モデルのタスクを起動する」のように、タスクから別のタスクを作るには、タスクの「詳細設定」で **このタスクにスケジューラのツールを許可する** をオンにします。既定はオフで、設定できるのはタスクエディターだけです。`scheduler_manage` などの Chat ツールからは設定できないため、タスクが作ったタスクがこの権限を持つことはありません。
+
+オンにすると、実行のセッションに拡張機能のツールとして `scheduler_query` と `scheduler_manage` が渡され、ターンの待機中に拡張機能が応答します。
+
+- `scheduler_query` は読み取り専用です：`list`、`get`（タスクのプロンプトを含む）、`history`、`preview_cron`、`list_models`、`list_agent_host_models`、`list_agents`、`list_skills`。
+- `scheduler_manage` は 1 回限りのタスクの `create` だけができます（`runAt` が必須、cron は不可）。作成したタスクは現在のワークスペースに属し、実行後に削除され、既存チャットには紐付けられません。1 回の実行で作れるのは最大 3 件で、`delete` は同じ実行で作ったタスクだけが対象です。`update`・`enable`・`run` は提供されません。
+- 呼び出しごとの確認（VS Code の確認画面）は出ませんが、`copilotScheduler.lmTools.enableWriteTools` とワークスペースの信頼は引き続き適用されます。`copilotScheduler.agentHostAutoApprove` をオフにすると、Agent Host が呼び出しごとに確認します。
+
+タスクは Agent Host の新しいセッションで実行する必要があります。Agent Host を使えない場合、チャットセッションが `continue` で以前のセッションがある場合、既存チャットに紐付けている場合、Copilot CLI や Chat 経路で実行する場合は、代替経路へ切り替えずに失敗します。エディターの **テスト実行** ボタンもこのチェックに従います。作成されたタスクは常に新しいチャットで始まり、エディターが優先するワークスペースフォルダーが実行中のタスクのフォルダーと異なる場合は作成を拒否します。上限は 1 回の実行ごとで、サンドボックスではありません。エージェントの他のツール（ターミナルやファイル）には影響しません。
+
 `kind=history` のレスポンスには全件数 `total`、返却件数 `count`、続きの有無 `hasMore`、`statusSemantics`、新しい順の `entries` が含まれます。`status: "success"` はプロンプトの送信またはチャットキューへの受理を示します。Agent Host で観測できた場合は `turnOutcome`（`queued` / `completed` / `failed` / `cancelled` / `unknown`）と、完了時の `responseText`（`observed` / `not_observed` / `unknown`）も返します。`modelExecution` は経路、要求した ID、報告された ID と `reported_match` / `reported_mismatch` / `unverified` を区別します。報告が一致してもバックエンドやアカウントの確認にはなりません。項目がない場合は未記録で、古い履歴も含まれます。legacy の不正日時は監査時刻を推測せず保持または省略し、該当時は `executedAtInvalid` / `nextRunAtInvalid` で示します。
 
 単発タスクの作成では `cronExpression` の代わりにタイムゾーンオフセット付き ISO 8601 日時の `runAt`（例: `2030-09-26T21:00:00+09:00`）を指定し、必要なら `afterRun: "disable" | "delete"` を渡します。更新でも同じ項目を使えます。Cron に戻す場合は `runAt: ""` と `cronExpression` を同時に指定します。`kind=list` / `kind=get` に設定が含まれ、`kind=history` は自動削除後もタスク名と `runAt` を保持します。Webview の日時選択はマシンのローカルタイムゾーンです。

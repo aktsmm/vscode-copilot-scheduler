@@ -735,6 +735,11 @@ export function createLmToolMutationClient(
             "A task cannot use Copilot CLI and an existing chat binding at the same time.",
           );
         }
+        if (effectiveTargetChatId && existing.allowSchedulerTools === true) {
+          throw new Error(
+            "A task that may use scheduler tools cannot be bound to an existing chat.",
+          );
+        }
         if (
           !hasSystemMessageDeclaration() &&
           updates.modelConfiguration &&
