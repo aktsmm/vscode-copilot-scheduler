@@ -13,6 +13,8 @@ import {
   type SchedulerCatalogProvider,
 } from "./tools/query";
 import type { ManualTaskRunner } from "./tools/runTask";
+import type { AgentHostClientToolProvider } from "../agentHostClientTools";
+import { createAgentHostSchedulerTools } from "./agentHostSchedulerTools";
 
 /**
  * Optional collaborators are injected so this module stays independent of the
@@ -24,6 +26,14 @@ export interface LmToolsRegistrationOptions {
   loadAgentHostModels?: AgentHostModelCatalogLoader;
   resolveTargetChatBinding?: TargetChatBindingResolver;
   runTask?: ManualTaskRunner;
+}
+
+export interface LmToolsHandle {
+  /** A fresh, restricted tool set for one scheduled Agent Host run. */
+  createAgentHostTools(scope: {
+    /** Folder of the task that runs; tasks it creates must belong to the same folder. */
+    workspacePath?: string;
+  }): AgentHostClientToolProvider;
 }
 
 /**
@@ -40,7 +50,7 @@ export function registerLmTools(
   context: vscode.ExtensionContext,
   scheduleManager: ScheduleManager,
   options: LmToolsRegistrationOptions = {},
-): void {
+): LmToolsHandle {
   const mutationClient = createLmToolMutationClient({
     scheduleManager,
     resolveModelSelection: options.resolveModelSelection,
@@ -48,21 +58,33 @@ export function registerLmTools(
     resolveTargetChatBinding: options.resolveTargetChatBinding,
   });
 
+  const queryTool = createSchedulerQueryTool(
+    scheduleManager,
+    options.catalogProvider,
+  );
+  const manageTool = createSchedulerManageTool(
+    scheduleManager,
+    mutationClient,
+    options.runTask ??
+      (async () => ({ ok: false, reason: "executorUnavailable" })),
+  );
   const disposables: vscode.Disposable[] = [
-    vscode.lm.registerTool(
-      "scheduler_query",
-      createSchedulerQueryTool(scheduleManager, options.catalogProvider),
-    ),
-    vscode.lm.registerTool(
-      "scheduler_manage",
-      createSchedulerManageTool(
-        scheduleManager,
-        mutationClient,
-        options.runTask ??
-          (async () => ({ ok: false, reason: "executorUnavailable" })),
-      ),
-    ),
+    vscode.lm.registerTool("scheduler_query", queryTool),
+    vscode.lm.registerTool("scheduler_manage", manageTool),
   ];
 
   context.subscriptions.push(...disposables);
+
+  return {
+    createAgentHostTools: (scope) =>
+      createAgentHostSchedulerTools({
+        query: queryTool,
+        manage: manageTool,
+        manifestTools: context.extension?.packageJSON?.contributes
+          ?.languageModelTools,
+        listTaskIds: () => scheduleManager.getAllTasks().map((task) => task.id),
+        workspacePath: scope.workspacePath,
+        currentWorkspacePath: () => scheduleManager.getPreferredWorkspaceRootPath(),
+      }),
+  };
 }

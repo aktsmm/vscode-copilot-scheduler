@@ -843,6 +843,9 @@ export class SchedulerWebview {
               ? { preventAgentHostFallback: true }
               : {}),
             ...(message.useCopilotCli === true ? { useCopilotCli: true } : {}),
+            ...(message.allowSchedulerTools === true
+              ? { allowSchedulerTools: true }
+              : {}),
             ...(effectiveTaskTimeout(message.timeout)
               ? { timeout: effectiveTaskTimeout(message.timeout) }
               : {}),
@@ -1973,6 +1976,8 @@ export class SchedulerWebview {
       labelPreventAgentHostFallback: messages.labelPreventAgentHostFallback(),
       webviewPreventAgentHostFallbackNote:
         messages.webviewPreventAgentHostFallbackNote(),
+      labelAllowSchedulerTools: messages.labelAllowSchedulerTools(),
+      webviewAllowSchedulerToolsNote: messages.webviewAllowSchedulerToolsNote(),
       labelUseCopilotCli: messages.labelUseCopilotCli(),
       labelTaskTimeout: messages.labelTaskTimeout(),
       taskTimeoutInherit: messages.taskTimeoutInherit(),
@@ -3312,6 +3317,14 @@ export class SchedulerWebview {
                 <label for="prevent-agent-host-fallback">${escapeHtml(strings.labelPreventAgentHostFallback)}</label>
               </div>
               <p class="note">${escapeHtml(strings.webviewPreventAgentHostFallbackNote)}</p>
+            </div>
+
+            <div class="form-group col-12">
+              <div class="checkbox-group">
+                <input type="checkbox" id="allow-scheduler-tools" aria-describedby="allow-scheduler-tools-note">
+                <label for="allow-scheduler-tools">${escapeHtml(strings.labelAllowSchedulerTools)}</label>
+              </div>
+              <p class="note" id="allow-scheduler-tools-note">${escapeHtml(strings.webviewAllowSchedulerToolsNote)}</p>
             </div>
 
             <div class="form-group col-12" id="copilot-cli-controls" hidden>

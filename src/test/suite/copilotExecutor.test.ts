@@ -15,6 +15,7 @@ import {
   isExecutionErrorUserNotified,
 } from "../../promptExecutionErrors";
 import type { ExecuteOptions } from "../../types";
+import type { AgentHostClientToolProvider } from "../../agentHostClientTools";
 
 function useAgentHostTestStorage(): () => void {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "scheduler-host-test-"));
@@ -1683,6 +1684,150 @@ suite("CopilotExecutor Agent Prefix Tests", () => {
       Object.defineProperty(agentHostClient, "runAgentHostTurn", runTurn);
       Object.defineProperty(CopilotExecutor, "extensionGlobalStorageUri", storageUri);
       Object.defineProperty(CopilotExecutor, "agentHostUserDataDir", userDataDir);
+      sessions.clear();
+      for (const [key, value] of previousSessions) sessions.set(key, value);
+    }
+  });
+
+  test("scheduler tools reach the Agent Host request, and no other route can run them", async () => {
+    const findEndpoint = Object.getOwnPropertyDescriptor(agentHostClient, "findAgentHostEndpoint")!;
+    const runTurn = Object.getOwnPropertyDescriptor(agentHostClient, "runAgentHostTurn")!;
+    const storageUri = Object.getOwnPropertyDescriptor(CopilotExecutor, "extensionGlobalStorageUri")!;
+    const userDataDir = Object.getOwnPropertyDescriptor(CopilotExecutor, "agentHostUserDataDir")!;
+    const originalWarning = vscode.window.showWarningMessage;
+    const originalGetConfiguration = vscode.workspace.getConfiguration;
+    const sessions: Map<string, unknown> = Reflect.get(CopilotExecutor, "agentHostSessions");
+    const previousSessions = new Map(sessions);
+    const requests: agentHostClient.AgentHostTurnRequest[] = [];
+    let hostAvailable = true;
+    let chatRoute = false;
+    Object.defineProperty(vscode.window, "showWarningMessage", {
+      configurable: true,
+      value: async () => undefined,
+    });
+    Object.defineProperty(vscode.workspace, "getConfiguration", {
+      configurable: true,
+      value: ((section?: string) => {
+        const config = originalGetConfiguration.call(vscode.workspace, section);
+        if (section !== "copilotScheduler") return config;
+        return {
+          ...config,
+          get<T>(key: string, defaultValue?: T): T {
+            if (key === "executionRoute" && chatRoute) return "chat" as T;
+            return config.get<T>(key, defaultValue as T);
+          },
+        } as vscode.WorkspaceConfiguration;
+      }) as typeof vscode.workspace.getConfiguration,
+    });
+    Object.defineProperty(agentHostClient, "findAgentHostEndpoint", {
+      configurable: true,
+      value: () => (hostAvailable ? { socketPath: "test", token: "test", protocolVersion: "1.0.0" } : undefined),
+    });
+    Object.defineProperty(agentHostClient, "runAgentHostTurn", {
+      configurable: true,
+      value: async (request: agentHostClient.AgentHostTurnRequest) => {
+        requests.push(request);
+        return { sessionUri: "test-session", chatUri: "test-chat", responseText: "observed" };
+      },
+    });
+    CopilotExecutor.configureForExtensionContext(vscode.Uri.file(__dirname));
+    const tools: AgentHostClientToolProvider = {
+      definitions: [{ name: "probe" }],
+      execute: async () => ({ success: true, text: "ok" }),
+    };
+    try {
+      const executor = new CopilotExecutor();
+      const internals = executor as unknown as {
+        tryExecuteViaAgentHost(
+          routing: ReturnType<typeof __testOnly.buildPromptRouting>,
+          options: ExecuteOptions,
+          config: vscode.WorkspaceConfiguration,
+          chatSession: "new" | "continue",
+        ): Promise<{ result?: unknown; fallbackReason?: string }>;
+        tryOpenChatWithPrompt(): Promise<never>;
+        executePromptViaCopilotCli(): Promise<never>;
+      };
+      const routing = __testOnly.buildPromptRouting("synthetic", undefined, undefined);
+      const config = vscode.workspace.getConfiguration("copilotScheduler");
+
+      let created = 0;
+      await internals.tryExecuteViaAgentHost(
+        routing, { schedulerTools: () => { created++; return tools; } }, config, "new",
+      );
+      await internals.tryExecuteViaAgentHost(routing, {}, config, "new");
+      assert.strictEqual(requests.length, 2);
+      assert.strictEqual(requests[0].clientTools, tools);
+      assert.strictEqual(created, 1);
+      assert.strictEqual(requests[1].clientTools, undefined);
+
+      // Without a host the task fails instead of running on the chat route without its tools.
+      hostAvailable = false;
+      await assert.rejects(
+        internals.tryExecuteViaAgentHost(routing, { schedulerTools: () => tools }, config, "new"),
+        /Agent Host/,
+      );
+      assert.ok(
+        (await internals.tryExecuteViaAgentHost(routing, {}, config, "new")).fallbackReason,
+      );
+      hostAvailable = true;
+
+      // A continued session is reached by queueing, which cannot carry client tools.
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), "scheduler-tools-"));
+      try {
+        const key = JSON.stringify([
+          process.platform === "win32" ? path.resolve(folder).toLowerCase() : path.resolve(folder),
+          true,
+        ]);
+        sessions.set(key, {
+          ref: { sessionUri: "earlier-session", chatUri: "earlier-chat" },
+          hostIdentity: "earlier-host",
+          orderUncertain: false,
+        });
+        await assert.rejects(
+          internals.tryExecuteViaAgentHost(
+            routing,
+            { schedulerTools: () => tools, workingDirectory: folder },
+            config,
+            "continue",
+          ),
+          /continued session/,
+        );
+        assert.strictEqual(requests.length, 2);
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+
+      internals.tryExecuteViaAgentHost = async () => assert.fail("Host must not run");
+      internals.tryOpenChatWithPrompt = async () => assert.fail("chat must not run");
+      internals.executePromptViaCopilotCli = async () => assert.fail("CLI must not run");
+      const blocked = (error: unknown) =>
+        error instanceof Error && error.message === messages.schedulerToolsRequireAgentHost();
+      await assert.rejects(
+        executor.executePrompt("synthetic", { schedulerTools: () => tools, useCopilotCli: true, model: "test" }),
+        blocked,
+      );
+      await assert.rejects(
+        executor.executePrompt("synthetic", { schedulerTools: () => tools, targetChatId: "a".repeat(64) }),
+        blocked,
+      );
+      chatRoute = true;
+      await assert.rejects(
+        executor.executePrompt("synthetic", { schedulerTools: () => tools }),
+        blocked,
+      );
+    } finally {
+      Object.defineProperty(agentHostClient, "findAgentHostEndpoint", findEndpoint);
+      Object.defineProperty(agentHostClient, "runAgentHostTurn", runTurn);
+      Object.defineProperty(CopilotExecutor, "extensionGlobalStorageUri", storageUri);
+      Object.defineProperty(CopilotExecutor, "agentHostUserDataDir", userDataDir);
+      Object.defineProperty(vscode.window, "showWarningMessage", {
+        configurable: true,
+        value: originalWarning,
+      });
+      Object.defineProperty(vscode.workspace, "getConfiguration", {
+        configurable: true,
+        value: originalGetConfiguration,
+      });
       sessions.clear();
       for (const [key, value] of previousSessions) sessions.set(key, value);
     }

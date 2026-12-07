@@ -1468,6 +1468,15 @@ export class ScheduleManager {
         needsSave = true;
       }
 
+      // An invalid value stays closed: the tools are only offered when explicitly true.
+      if (
+        task.allowSchedulerTools !== undefined &&
+        typeof task.allowSchedulerTools !== "boolean"
+      ) {
+        task.allowSchedulerTools = undefined;
+        needsSave = true;
+      }
+
       if (
         task.allowOverlappingRuns !== undefined &&
         typeof task.allowOverlappingRuns !== "boolean"
@@ -2243,6 +2252,7 @@ export class ScheduleManager {
         input.preventAgentHostFallback === true ? true : undefined,
       timeout: timeoutInput.value,
       useCopilotCli: input.useCopilotCli === true ? true : undefined,
+      allowSchedulerTools: input.allowSchedulerTools === true ? true : undefined,
       skillRef: normalizeSkillRef(input.skillRef),
       chatSession:
         input.chatSession === "new" || input.chatSession === "continue"
@@ -2659,6 +2669,9 @@ export class ScheduleManager {
     if (updates.useCopilotCli !== undefined) {
       task.useCopilotCli = updates.useCopilotCli === true ? true : undefined;
     }
+    if (updates.allowSchedulerTools !== undefined) {
+      task.allowSchedulerTools = updates.allowSchedulerTools === true ? true : undefined;
+    }
     if (updates.skillRef !== undefined) {
       task.skillRef = normalizeSkillRef(updates.skillRef);
     }
@@ -2872,6 +2885,7 @@ export class ScheduleManager {
       preventAgentHostFallback: original.preventAgentHostFallback,
       timeout: effectiveTaskTimeout(original.timeout),
       useCopilotCli: original.useCopilotCli,
+      allowSchedulerTools: original.allowSchedulerTools,
       skillRef: original.skillRef,
       chatSession: original.chatSession,
       agentHostWorkspaceMode: original.agentHostWorkspaceMode,

@@ -15,6 +15,11 @@ import {
   type AgentHostInputChange,
   type AgentHostQueueBlockedChange,
 } from "./agentHostInputObserver";
+import {
+  startAgentHostClientTools,
+  type AgentHostClientToolProvider,
+  type AgentHostClientToolSession,
+} from "./agentHostClientTools";
 import type {
   AgentHostResponseTextObservation,
   AgentHostTurnOutcome,
@@ -488,6 +493,8 @@ export interface AgentHostTurnRequest {
   agentUri?: string;
   attachments?: AgentHostAttachment[];
   autoApprove: boolean;
+  /** Tools of the extension offered to this run's session; the run fails if the host does not accept them. */
+  clientTools?: AgentHostClientToolProvider;
   /**
    * Cancel a turn that runs longer than this. Omit to wait without cancelling;
    * only the time before the message is dispatched stays bounded.
@@ -1404,7 +1411,27 @@ export async function runAgentHostTurn(
             error instanceof Error ? error.message : "The Agent Host is unavailable.",
           );
     }
-    return await runTurn(connection, prepared.ref, request, prepared.model);
+    let clientTools: AgentHostClientToolSession | undefined;
+    try {
+      if (request.clientTools) {
+        try {
+          clientTools = await startAgentHostClientTools(
+            connection,
+            prepared.ref,
+            request.clientTools,
+          );
+        } catch {
+          // Nothing has been sent yet, so another route could still run the task.
+          throw new AgentHostError(
+            "unsupported",
+            "The Agent Host did not accept the scheduler tools.",
+          );
+        }
+      }
+      return await runTurn(connection, prepared.ref, request, prepared.model, clientTools);
+    } finally {
+      await clientTools?.stop();
+    }
   } finally {
     connection.close();
   }
@@ -1594,6 +1621,7 @@ async function runTurn(
   ref: PreparedAgentHostSession,
   request: AgentHostTurnRequest,
   model: { id: string; config?: Record<string, string | number> } | undefined,
+  clientTools?: AgentHostClientToolSession,
 ): Promise<AgentHostTurnResult> {
   const messageId = `copilot-scheduler-turn-${randomUUID()}`;
   await request.beforeDispatch?.(ref, messageId);
@@ -1643,6 +1671,8 @@ async function runTurn(
         duration: request.timeoutMs,
       }, CANCEL_TIMEOUT_MS).catch(() => undefined);
     };
+    // The host waits for a tool result that never arrived, so the turn cannot finish by itself.
+    clientTools?.onFailure(cancelTurn);
     // Without a run timeout only the time before dispatch stays bounded; once the
     // message is sent the turn is waited for and never cancelled.
     const timer = setTimeout(() => {
@@ -1717,6 +1747,7 @@ async function runTurn(
           );
         } else if (!turnId) {
           turnId = action.turnId;
+          clientTools?.setTurnId(turnId);
           try {
             request.onSessionStarted?.(
               ref,

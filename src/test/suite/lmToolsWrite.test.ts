@@ -301,6 +301,8 @@ suite("lmTools write wrappers", () => {
     }
     const named: Array<[unknown, string]> = [
       [{ action: "update", id: task.id, updates: { bogus: 1 } }, "updates.bogus"],
+      [{ action: "update", id: task.id, updates: { allowSchedulerTools: true } }, "updates.allowSchedulerTools"],
+      [{ action: "create", task: { allowSchedulerTools: true } }, "task.allowSchedulerTools"],
       [{ action: "create", task: { allowOverlappingRuns: "yes" } }, "task.allowOverlappingRuns"],
       [{ action: "run", id: task.id, enabled: true }, "'enabled'"],
       [{ action: "enable", id: task.id, enabled: 1 }, "'enabled' must be a boolean"],

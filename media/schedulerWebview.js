@@ -1027,6 +1027,7 @@
   var agentHostModelRefresh = document.getElementById("agent-host-model-refresh");
   var agentHostModelStatus = document.getElementById("agent-host-model-status");
   var useCopilotCliInput = document.getElementById("use-copilot-cli");
+  var allowSchedulerToolsInput = document.getElementById("allow-scheduler-tools");
   var taskTimeoutModeSelect = document.getElementById("task-timeout-mode");
   var taskTimeoutMinutesGroup = document.getElementById("task-timeout-minutes-group");
   var taskTimeoutMinutesInput = document.getElementById("task-timeout-minutes");
@@ -1562,6 +1563,7 @@
         : undefined,
       preventAgentHostFallback: source.preventAgentHostFallback === true,
       useCopilotCli: source.useCopilotCli === true,
+      allowSchedulerTools: source.allowSchedulerTools === true,
       skillRef: (function () {
         var ref = normalizeSkillRefClient(source.skillRef);
         return ref ? ref.scope + "|" + ref.root + "|" + ref.name : "";
@@ -2915,6 +2917,9 @@
           ? preventAgentHostFallbackInput.checked
           : getSavedTaskField("preventAgentHostFallback", false) === true,
         useCopilotCli: getUseCopilotCliForSubmit(),
+        allowSchedulerTools: allowSchedulerToolsInput
+          ? allowSchedulerToolsInput.checked
+          : getSavedTaskField("allowSchedulerTools", false) === true,
         timeout: getTimeoutForSubmit(),
         skillRef: getSelectedSkillRefForSubmit(promptSourceValue),
         chatSession: chatSessionSelect
@@ -3156,6 +3161,9 @@
           ? preventAgentHostFallbackInput.checked
           : getSavedTaskField("preventAgentHostFallback", false) === true,
         useCopilotCli: getUseCopilotCliForSubmit(),
+        allowSchedulerTools: allowSchedulerToolsInput
+          ? allowSchedulerToolsInput.checked
+          : getSavedTaskField("allowSchedulerTools", false) === true,
         timeout: getTimeoutForSubmit(),
         attachments: attachmentsState.map(function (item) {
           return { source: item.source, path: item.path };
@@ -4194,6 +4202,7 @@
     setAgentHostModelSelection("", null);
     setModelFallbackSelection(null);
     if (useCopilotCliInput) useCopilotCliInput.checked = false;
+    if (allowSchedulerToolsInput) allowSchedulerToolsInput.checked = false;
     setTaskTimeoutSelection(undefined);
     if (chatSessionSelect) {
       chatSessionSelect.value = "default";
@@ -4812,6 +4821,9 @@
     }
     if (useCopilotCliInput) {
       useCopilotCliInput.checked = task.useCopilotCli === true;
+    }
+    if (allowSchedulerToolsInput) {
+      allowSchedulerToolsInput.checked = task.allowSchedulerTools === true;
     }
     setTaskTimeoutSelection(task.timeout);
     updateCliControlVisibility();

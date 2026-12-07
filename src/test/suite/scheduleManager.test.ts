@@ -2870,6 +2870,61 @@ suite("ScheduleManager Auto Mode Tests", () => {
     }
   });
 
+  test("scheduler tool access persists, copies, clears, and an unreadable value stays closed", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-scheduler-"));
+    try {
+      const manager = new ScheduleManager(createMockContext(tmp));
+      const base = {
+        prompt: "synthetic",
+        cronExpression: "0 * * * *",
+        scope: "global" as const,
+        promptSource: "inline" as const,
+        enabled: false,
+      };
+      const plain = await manager.createTask({ ...base, name: "plain" });
+      assert.strictEqual(plain.allowSchedulerTools, undefined);
+      assert.strictEqual(
+        (await manager.createTask({ ...base, name: "text", allowSchedulerTools: "true" as unknown as boolean }))
+          .allowSchedulerTools,
+        undefined,
+      );
+
+      const created = await manager.createTask({ ...base, name: "tools", allowSchedulerTools: true });
+      assert.strictEqual(created.allowSchedulerTools, true);
+      const file = path.join(tmp, "scheduledTasks.json");
+      const read = () => JSON.parse(fs.readFileSync(file, "utf8")) as ScheduledTask[];
+      assert.strictEqual(read().find((task) => task.id === created.id)?.allowSchedulerTools, true);
+      assert.strictEqual((await manager.duplicateTask(created.id))?.allowSchedulerTools, true);
+      assert.strictEqual(
+        (await manager.updateTask(created.id, { name: "renamed" }))?.allowSchedulerTools,
+        true,
+      );
+      assert.strictEqual(
+        (await manager.updateTask(created.id, { allowSchedulerTools: false }))?.allowSchedulerTools,
+        undefined,
+      );
+      assert.strictEqual(
+        (await manager.updateTask(plain.id, { allowSchedulerTools: true }))?.allowSchedulerTools,
+        true,
+      );
+
+      const tasks = read();
+      assert.strictEqual(tasks.find((task) => task.id === plain.id)?.allowSchedulerTools, true);
+      const rawTask = {
+        ...tasks.find((task) => task.id === plain.id)!,
+        id: "t-unreadable-tools",
+        allowSchedulerTools: "yes",
+      };
+      const reloaded = new ScheduleManager(
+        createMockContextWithGlobalTasks(fs.mkdtempSync(path.join(tmp, "seed-")), [rawTask]),
+      );
+      assert.strictEqual(reloaded.getTask(rawTask.id)?.allowSchedulerTools, undefined);
+      await waitForStartupSave(reloaded);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    }
+  });
+
   test("skill reference persists through create, update, clear and duplicate, and malformed ones are dropped", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-scheduler-"));
     try {

@@ -66,6 +66,7 @@ import {
   type ExecutionTrigger,
 } from "./executionHistoryStore";
 import { registerLmTools } from "./lmTools/registry";
+import type { AgentHostClientToolProvider } from "./agentHostClientTools";
 import { registerConfiguredModelProvider } from "./configured-model-provider";
 import { DEFAULT_MODEL_FALLBACK_POLICY, normalizeModelFallbackPolicy } from "./modelFallback";
 import { isOverlapAllowed } from "./overlapPolicy";
@@ -105,6 +106,23 @@ const agentHostAttentionNotifications = new Map<
   string,
   { observers: Set<symbol>; item: vscode.StatusBarItem }
 >();
+
+type SchedulerToolsFactory = (scope: {
+  workspacePath?: string;
+}) => AgentHostClientToolProvider;
+
+let schedulerToolsFactory: SchedulerToolsFactory | undefined;
+
+/** Fails here, before anything is sent, in a window that has no scheduler tools. */
+function createSchedulerToolsForRun(
+  workspacePath?: string,
+): () => AgentHostClientToolProvider {
+  if (!schedulerToolsFactory) {
+    throw new Error(messages.schedulerToolsUnavailable());
+  }
+  const create = schedulerToolsFactory;
+  return () => create({ workspacePath });
+}
 
 /**
  * What to do when a file-backed prompt cannot be read at execution time.
@@ -1555,7 +1573,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await CopilotExecutor.getAvailableModelsWithSource();
     return { source, models: filterPickerModelCatalog(models) };
   };
-  registerLmTools(context, scheduleManager, {
+  const lmTools = registerLmTools(context, scheduleManager, {
     catalogProvider: {
       listModels: loadPickerModelCatalog,
       listAgentHostModels: () => CopilotExecutor.listAvailableAgentHostModels(),
@@ -1584,6 +1602,7 @@ export function activate(context: vscode.ExtensionContext): void {
       };
     },
   });
+  schedulerToolsFactory = lmTools.createAgentHostTools;
   void CopilotExecutor.getAvailableModelsWithSource()
     .then(async ({ models, source }) => {
       const healed = await scheduleManager.healTaskModelSelections(
@@ -1810,6 +1829,7 @@ export function deactivate(): void {
   lastModelFallbackByTaskId.clear();
   lastCopilotCliRunByTaskId.clear();
   lastAgentHostRunByTaskId.clear();
+  schedulerToolsFactory = undefined;
   resetExecutionHistoryQueueForTests();
   setExecutionHistoryContextForTests(undefined);
   // promptSyncInterval is cleared by the disposable registered in context.subscriptions.
@@ -1882,6 +1902,13 @@ async function executeTask(
         targetChatId: task.targetChatId,
         taskId: task.id,
         taskName: task.name,
+        ...(task.allowSchedulerTools === true
+          ? {
+              schedulerTools: createSchedulerToolsForRun(
+                task.scope === "workspace" ? task.workspacePath : undefined,
+              ),
+            }
+          : {}),
         onAgentHostInputNeeded: createAgentHostInputHandler(),
         onAgentHostQueueBlocked: createAgentHostQueueBlockedHandler(),
         ...(trigger === "auto" &&
@@ -2662,6 +2689,19 @@ export const __testOnly = {
   schedulePromptPreviewRefresh,
   disposePromptResourceWatchers,
   lastAgentHostRunByTaskId,
+  setSchedulerToolsFactoryForTests: (
+    factory: SchedulerToolsFactory | undefined,
+  ) => {
+    schedulerToolsFactory = factory;
+  },
+  handleTestPromptAction,
+  swapCopilotExecutorForTests: (
+    next: Pick<CopilotExecutor, "executePrompt"> | undefined,
+  ) => {
+    const previous = copilotExecutor;
+    copilotExecutor = next as CopilotExecutor;
+    return previous;
+  },
   getPromptPreviewRefreshState: () => ({
     pendingPathCount: pendingPromptPreviewPaths.size,
     timerScheduled: promptPreviewTimer !== undefined,
@@ -2844,6 +2884,9 @@ async function resolveWebviewTargetChatBinding(
   }
   if ((data.useCopilotCli ?? existing?.useCopilotCli) === true) {
     throw new Error(messages.targetChatRequiresAgentHost());
+  }
+  if ((data.allowSchedulerTools ?? existing?.allowSchedulerTools) === true) {
+    throw new Error(messages.schedulerToolsRequireNewSession());
   }
   const scope = data.scope ?? existing?.scope;
   const expectedWorkspacePath =
@@ -3191,6 +3234,9 @@ async function handleTestPromptAction(
       request.prompt,
       {
         ...buildPromptExecutionOptions(request),
+        ...(request.allowSchedulerTools === true
+          ? { schedulerTools: createSchedulerToolsForRun() }
+          : {}),
         onAgentHostInputNeeded: createAgentHostInputHandler(),
         onAgentHostQueueBlocked: createAgentHostQueueBlockedHandler(),
       },

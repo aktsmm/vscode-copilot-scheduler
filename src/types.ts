@@ -2,6 +2,8 @@
  * Copilot Scheduler - Type Definitions
  */
 
+import type { AgentHostClientToolProvider } from "./agentHostClientTools";
+
 /**
  * Task scope type
  * - "global": Task runs in all workspaces
@@ -221,6 +223,12 @@ export interface ScheduledTask {
    */
   useCopilotCli?: boolean;
 
+  /**
+   * Offer the Scheduler's own tools (read all tasks, create one-time tasks) to the
+   * Agent Host session this task runs in. Opt-in; only the task editor can set it.
+   */
+  allowSchedulerTools?: boolean;
+
   /** Timeout of this task; omitted = the global settings apply. */
   timeout?: TaskTimeout;
 
@@ -358,6 +366,9 @@ export interface CreateTaskInput {
   /** Run through the GitHub Copilot CLI so the saved model is applied. */
   useCopilotCli?: boolean;
 
+  /** Offer the Scheduler's own tools to the task's Agent Host session; false clears it on update. */
+  allowSchedulerTools?: boolean;
+
   /** Timeout of this task: omitted = inherit the settings; mode "inherit" clears it on update. */
   timeout?: TaskTimeout;
 
@@ -488,6 +499,9 @@ export interface PromptExecutionRequest extends ModelSelectionFields {
   /** Run through the GitHub Copilot CLI so the model is applied. */
   useCopilotCli?: boolean;
 
+  /** Offer the Scheduler's own tools to the Agent Host session of a test run. */
+  allowSchedulerTools?: boolean;
+
   /** Timeout of this task; omitted = the global settings apply. */
   timeout?: TaskTimeout;
 }
@@ -607,6 +621,9 @@ export interface ExecuteOptions extends ModelSelectionFields {
 
   /** Run through the GitHub Copilot CLI so the model is applied. */
   useCopilotCli?: boolean;
+
+  /** Creates the tools offered to this run's Agent Host session; the run needs the Agent Host. */
+  schedulerTools?: () => AgentHostClientToolProvider;
 
   /** Timeout of this task; omitted = the global settings apply. */
   timeout?: TaskTimeout;
