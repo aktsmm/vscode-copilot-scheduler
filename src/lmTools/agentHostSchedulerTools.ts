@@ -274,6 +274,18 @@ export function createAgentHostSchedulerTools(
       typeof createdTask.id === "string"
     ) {
       created.add(createdTask.id);
+      if (signal.aborted) {
+        // The run ended while the task was being saved and never sees this result, so take it back.
+        const removed = describe(
+          await invoke(
+            deps.manage,
+            { action: "delete", id: createdTask.id },
+            new AbortController().signal,
+          ),
+        );
+        if (removed.json?.ok === true) created.delete(createdTask.id);
+        return failure("The run ended before the task was confirmed, so it was removed.");
+      }
     } else if (!deps.listTaskIds().some((id) => !before.has(id))) {
       // Only a failure that saved nothing frees its slot; a thrown error skips this too.
       reserved -= 1;

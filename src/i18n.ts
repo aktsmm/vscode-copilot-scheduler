@@ -98,8 +98,8 @@ export const messages = {
     ),
   webviewAllowSchedulerToolsNote: () =>
     t(
-      "The agent can read every scheduled task, including its prompt, and create up to 3 one-time workspace tasks per run (deleted after they run), without asking. Created tasks cannot use scheduler tools themselves. Needs the Agent Host and copilotScheduler.lmTools.enableWriteTools. Not available for tasks bound to an existing chat or run with the Copilot CLI.",
-      "エージェントは、プロンプトを含むすべてのタスクを参照でき、確認なしで 1 回の実行につき最大 3 件の 1 回限りのワークスペースタスク（実行後に削除）を作成できます。作成されたタスクはスケジューラのツールを使えません。Agent Host と copilotScheduler.lmTools.enableWriteTools が必要です。既存チャットへの紐付けや Copilot CLI での実行とは併用できません。",
+      "The agent can read every scheduled task, including its prompt, and create up to 3 one-time workspace tasks per run (deleted after they run), without asking. Created tasks cannot use scheduler tools themselves.       Needs the Agent Host and copilotScheduler.lmTools.enableWriteTools. Not available for tasks bound to an existing chat, continued in an earlier session, or run with the Copilot CLI.",
+            "エージェントは、プロンプトを含むすべてのタスクを参照でき、確認なしで 1 回の実行につき最大 3 件の 1 回限りのワークスペースタスク（実行後に削除）を作成できます。作成されたタスクはスケジューラのツールを使えません。Agent Host と copilotScheduler.lmTools.enableWriteTools が必要です。既存チャットへの紐付け、以前のセッションの continue、Copilot CLI での実行とは併用できません。",
     ),
   lmToolRunConfirmation: (name: string, afterRun?: "disable" | "delete") =>
     afterRun

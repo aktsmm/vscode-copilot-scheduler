@@ -2695,6 +2695,7 @@ export const __testOnly = {
     schedulerToolsFactory = factory;
   },
   handleTestPromptAction,
+  resolveWebviewTargetChatBinding,
   swapCopilotExecutorForTests: (
     next: Pick<CopilotExecutor, "executePrompt"> | undefined,
   ) => {
@@ -2861,6 +2862,13 @@ async function resolveWebviewTargetChatBinding(
   data: Partial<CreateTaskInput>,
   existing?: ScheduledTask,
 ): Promise<Partial<CreateTaskInput>> {
+  // The tools exist only in an Agent Host session of its own, so say so when saving, not at the first run.
+  if (
+    (data.allowSchedulerTools ?? existing?.allowSchedulerTools) === true &&
+    (data.useCopilotCli ?? existing?.useCopilotCli) === true
+  ) {
+    throw new Error(messages.schedulerToolsRequireAgentHost());
+  }
   const targetChatIdWasProvided = Object.prototype.hasOwnProperty.call(
     data,
     "targetChatId",

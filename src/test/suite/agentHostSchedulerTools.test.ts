@@ -290,6 +290,25 @@ suite("Agent Host scheduler tools", () => {
     assert.strictEqual(token?.isCancellationRequested, true);
   });
 
+  test("a task saved just as the run ends is removed because nobody sees its result", async () => {
+    const controller = new AbortController();
+    const { provider, manage } = setup((input) => {
+      if (input.action === "create") {
+        controller.abort();
+        return { ok: true, action: "create", task: { id: "late" } };
+      }
+      return { ok: true, action: input.action };
+    });
+    const outcome = await provider.execute("scheduler_manage", create(newTask()), controller.signal);
+    assert.strictEqual(outcome.success, false);
+    assert.deepStrictEqual(manage.inputs.at(-1), { action: "delete", id: "late" });
+    // The slot stays used and the id is no longer deletable.
+    assert.strictEqual(
+      (await provider.execute("scheduler_manage", { action: "delete", id: "late" }, signal())).success,
+      false,
+    );
+  });
+
   test("text that is not JSON is reported as a failure and frees the slot", async () => {
     const { provider, manage } = setup(() => "Write scheduler tools are disabled in this workspace.");
     const outcome = await provider.execute("scheduler_manage", create(newTask()), signal());

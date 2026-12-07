@@ -2189,6 +2189,21 @@ suite("Per-occurrence execution isolation", () => {
     }
   });
 
+  test("saving a task refuses scheduler tools together with an existing chat or the Copilot CLI", async () => {
+    const { __testOnly } = await import("../../extension");
+    const chatId = "ab".repeat(32);
+    const refuses = (data: Record<string, unknown>, message: string) =>
+      assert.rejects(
+        __testOnly.resolveWebviewTargetChatBinding(data),
+        (error: unknown) => error instanceof Error && error.message === message,
+      );
+    await refuses({ allowSchedulerTools: true, useCopilotCli: true }, messages.schedulerToolsRequireAgentHost());
+    await refuses({ allowSchedulerTools: true, targetChatId: chatId }, messages.schedulerToolsRequireNewSession());
+    // Without the option, or with nothing bound, saving is unaffected.
+    assert.deepStrictEqual(await __testOnly.resolveWebviewTargetChatBinding({ useCopilotCli: true }), {});
+    assert.deepStrictEqual(await __testOnly.resolveWebviewTargetChatBinding({ allowSchedulerTools: true }), {});
+  });
+
   test("a test run offers the scheduler tools only when its form asks for them", async () => {
     const { __testOnly } = await import("../../extension");
     const provider = { definitions: [], execute: async () => ({ success: true, text: "" }) };
