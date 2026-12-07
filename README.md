@@ -439,7 +439,7 @@ Maintainers can publish from GitHub Actions instead of running `vsce publish` lo
 - GitHub Actions runs `npm ci`, `npm run compile`, `npm test`, packages a `.vsix`, publishes to VS Code Marketplace, and attaches the `.vsix` to the GitHub release.
 - For a pre-release dry run, dispatch `Publish Extension` on the branch with `publish=false` (the default). Wait for all gates to pass before pushing the version tag. Runs are serialized across branches and tags. Explicit `publish=true` publishes to Marketplace only; a matching tag is required for the GitHub Release.
 - On a `preview/*` branch, also set `package_pre_release=true` with `publish=false` to validate the Marketplace Pre-release package and eligibility checks without publishing.
-- Add the repository secret `VSCE_PAT` before using the workflow.
+- Publishing uses Marketplace Trusted Publishing (OIDC, `vsce publish --oidc`): the publisher `yamapan` has a policy for this repository and the workflow file `publish-marketplace.yml`, and the job needs `id-token: write`. If the workflow file is renamed, update the policy at https://marketplace.visualstudio.com/manage first. The repository secret `VSCE_PAT` is only an optional fallback; global PATs stop working on 2027-01-27.
 
 ## ⚠️ Known Issues
 

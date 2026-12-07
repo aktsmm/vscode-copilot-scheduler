@@ -24,6 +24,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 concurrency:
   group: publish-extension
@@ -125,23 +126,25 @@ jobs:
           path: ${{ steps.meta.outputs.artifact }}
           if-no-files-found: error
 
-      - name: Ensure marketplace secret is configured
-        if: steps.meta.outputs.preview != 'true' && (startsWith(github.ref, 'refs/tags/') || inputs.publish)
-        shell: pwsh
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:VSCE_PAT)) {
-            throw "Repository secret VSCE_PAT is required to publish to VS Code Marketplace."
-          }
-
       - name: Publish to VS Code Marketplace
         if: steps.meta.outputs.preview != 'true' && (startsWith(github.ref, 'refs/tags/') || inputs.publish)
         shell: pwsh
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
-          npx vsce publish --packagePath "${{ steps.meta.outputs.artifact }}" -p "$env:VSCE_PAT"
+          # Trusted Publishing (OIDC) is preferred; VSCE_PAT is only a fallback until the secret is removed.
+          $publishArgs = @('vsce', 'publish', '--packagePath', '${{ steps.meta.outputs.artifact }}')
+          npx @publishArgs --oidc
+          if ($LASTEXITCODE -ne 0) {
+            if ([string]::IsNullOrWhiteSpace($env:VSCE_PAT)) {
+              throw "Trusted Publishing failed and no VSCE_PAT fallback is configured."
+            }
+            Write-Warning "Trusted Publishing failed; retrying with the VSCE_PAT fallback."
+            npx @publishArgs -p $env:VSCE_PAT
+            if ($LASTEXITCODE -ne 0) { throw "vsce publish failed (exit $LASTEXITCODE)." }
+          } else {
+            Write-Host "Published with Trusted Publishing (OIDC)."
+          }
 
       - name: Create GitHub release with VSIX
         if: startsWith(github.ref, 'refs/tags/')
