@@ -32,3 +32,5 @@ FULL_SPECIFICATION.md
 /research/
 /.github/skills/
 /output_sessions/
+
+.playwright-mcp/
