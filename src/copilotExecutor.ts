@@ -775,6 +775,9 @@ export class CopilotExecutor {
           options,
         );
       }
+      if (options.schedulerTools) {
+        logDebug("[CopilotScheduler] Scheduler tools skipped: the Copilot CLI route cannot offer them.");
+      }
       return this.executePromptViaCopilotCli(processedPrompt, options);
     }
 
@@ -830,6 +833,9 @@ export class CopilotExecutor {
         return attempt.result;
       }
       agentHostFallbackReason = attempt.fallbackReason;
+    }
+    if (options?.schedulerTools) {
+      logDebug("[CopilotScheduler] Scheduler tools skipped: the Chat route cannot offer them.");
     }
     if (options?.dispatchGuard && !options.allowUnguardedFallback) {
       return this.warnAndThrow(

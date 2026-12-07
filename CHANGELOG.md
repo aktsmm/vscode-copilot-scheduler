@@ -5,6 +5,12 @@ All notable changes to the "Copilot Scheduler" extension will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.27.2] - 2026-12-08
+
+### Fixed
+
+- When a task with **Let this task use scheduler tools** runs on the Copilot CLI or the Chat route, the log now says that the tools were skipped, as the documentation already stated. Previously only Agent Host runs logged the reason.
+
 ## [1.27.1] - 2026-12-08
 
 ### Changed
