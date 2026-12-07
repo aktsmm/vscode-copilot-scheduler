@@ -2641,7 +2641,7 @@ suite("SchedulerWebview Script Contract Tests", () => {
       "useCopilotCliInput.checked = task.useCopilotCli === true;",
       'var allowSchedulerToolsInput = document.getElementById("allow-scheduler-tools");',
       "allowSchedulerTools: source.allowSchedulerTools === true,",
-      "if (allowSchedulerToolsInput) allowSchedulerToolsInput.checked = false;",
+      "if (allowSchedulerToolsInput) allowSchedulerToolsInput.checked = true;",
       "allowSchedulerToolsInput.checked = task.allowSchedulerTools === true;",
     ]) {
       assert.ok(

@@ -3321,7 +3321,7 @@ export class SchedulerWebview {
 
             <div class="form-group col-12">
               <div class="checkbox-group">
-                <input type="checkbox" id="allow-scheduler-tools" aria-describedby="allow-scheduler-tools-note">
+                <input type="checkbox" id="allow-scheduler-tools" aria-describedby="allow-scheduler-tools-note" checked>
                 <label for="allow-scheduler-tools">${escapeHtml(strings.labelAllowSchedulerTools)}</label>
               </div>
               <p class="note" id="allow-scheduler-tools-note">${escapeHtml(strings.webviewAllowSchedulerToolsNote)}</p>

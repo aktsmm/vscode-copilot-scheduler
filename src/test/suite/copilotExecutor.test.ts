@@ -1689,7 +1689,7 @@ suite("CopilotExecutor Agent Prefix Tests", () => {
     }
   });
 
-  test("scheduler tools reach the Agent Host request, and no other route can run them", async () => {
+  test("scheduler tools reach the Agent Host request and other routes run without them", async () => {
     const findEndpoint = Object.getOwnPropertyDescriptor(agentHostClient, "findAgentHostEndpoint")!;
     const runTurn = Object.getOwnPropertyDescriptor(agentHostClient, "runAgentHostTurn")!;
     const storageUri = Object.getOwnPropertyDescriptor(CopilotExecutor, "extensionGlobalStorageUri")!;
@@ -1760,18 +1760,14 @@ suite("CopilotExecutor Agent Prefix Tests", () => {
       assert.strictEqual(created, 1);
       assert.strictEqual(requests[1].clientTools, undefined);
 
-      // Without a host the task fails instead of running on the chat route without its tools.
+      // Without a host the task is handled like any other: the tools are a bonus, not a requirement.
       hostAvailable = false;
-      await assert.rejects(
-        internals.tryExecuteViaAgentHost(routing, { schedulerTools: () => tools }, config, "new"),
-        /Agent Host/,
-      );
       assert.ok(
-        (await internals.tryExecuteViaAgentHost(routing, {}, config, "new")).fallbackReason,
+        (await internals.tryExecuteViaAgentHost(routing, { schedulerTools: () => tools }, config, "new")).fallbackReason,
       );
       hostAvailable = true;
 
-      // A continued session is reached by queueing, which cannot carry client tools.
+      // A continued session is reached by queueing, which cannot carry client tools; the run still goes on.
       const folder = fs.mkdtempSync(path.join(os.tmpdir(), "scheduler-tools-"));
       try {
         const key = JSON.stringify([
@@ -1783,38 +1779,32 @@ suite("CopilotExecutor Agent Prefix Tests", () => {
           hostIdentity: "earlier-host",
           orderUncertain: false,
         });
+        let created2 = 0;
         await assert.rejects(
           internals.tryExecuteViaAgentHost(
             routing,
-            { schedulerTools: () => tools, workingDirectory: folder },
+            { schedulerTools: () => { created2++; return tools; }, workingDirectory: folder },
             config,
             "continue",
           ),
-          /continued session/,
+          (error: unknown) => !/scheduler tools/i.test(String((error as Error)?.message)),
         );
         assert.strictEqual(requests.length, 2);
+        assert.strictEqual(created2, 0, "no tool set is built for a route that cannot carry it");
       } finally {
         fs.rmSync(folder, { recursive: true, force: true });
       }
 
+      // The CLI and Chat routes ignore the tools instead of refusing the task.
+      let cli = 0;
+      let chat = 0;
       internals.tryExecuteViaAgentHost = async () => assert.fail("Host must not run");
-      internals.tryOpenChatWithPrompt = async () => assert.fail("chat must not run");
-      internals.executePromptViaCopilotCli = async () => assert.fail("CLI must not run");
-      const blocked = (error: unknown) =>
-        error instanceof Error && error.message === messages.schedulerToolsRequireAgentHost();
-      await assert.rejects(
-        executor.executePrompt("synthetic", { schedulerTools: () => tools, useCopilotCli: true, model: "test" }),
-        blocked,
-      );
-      await assert.rejects(
-        executor.executePrompt("synthetic", { schedulerTools: () => tools, targetChatId: "a".repeat(64) }),
-        blocked,
-      );
+      internals.tryOpenChatWithPrompt = (async () => { chat++; return { opened: true }; }) as never;
+      internals.executePromptViaCopilotCli = (async () => { cli++; return undefined; }) as never;
+      await executor.executePrompt("synthetic", { schedulerTools: () => tools, useCopilotCli: true, model: "test" });
       chatRoute = true;
-      await assert.rejects(
-        executor.executePrompt("synthetic", { schedulerTools: () => tools }),
-        blocked,
-      );
+      await executor.executePrompt("synthetic", { schedulerTools: () => tools });
+      assert.deepStrictEqual([cli, chat], [1, 1]);
     } finally {
       Object.defineProperty(agentHostClient, "findAgentHostEndpoint", findEndpoint);
       Object.defineProperty(agentHostClient, "runAgentHostTurn", runTurn);

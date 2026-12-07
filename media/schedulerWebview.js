@@ -4202,7 +4202,7 @@
     setAgentHostModelSelection("", null);
     setModelFallbackSelection(null);
     if (useCopilotCliInput) useCopilotCliInput.checked = false;
-    if (allowSchedulerToolsInput) allowSchedulerToolsInput.checked = false;
+    if (allowSchedulerToolsInput) allowSchedulerToolsInput.checked = true;
     setTaskTimeoutSelection(undefined);
     if (chatSessionSelect) {
       chatSessionSelect.value = "default";
