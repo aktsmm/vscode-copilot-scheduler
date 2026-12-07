@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 concurrency:
   group: publish-extension
@@ -141,27 +142,17 @@ jobs:
           path: ${{ steps.meta.outputs.artifact }}
           if-no-files-found: error
 
-      - name: Ensure marketplace secret is configured
-        if: steps.meta.outputs.preview != 'true' && (startsWith(github.ref, 'refs/tags/') || inputs.publish) || steps.meta.outputs.marketplacePreview == 'true'
-        shell: pwsh
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:VSCE_PAT)) {
-            throw "Repository secret VSCE_PAT is required to publish to VS Code Marketplace."
-          }
-
       - name: Publish to VS Code Marketplace
         if: steps.meta.outputs.preview != 'true' && (startsWith(github.ref, 'refs/tags/') || inputs.publish) || steps.meta.outputs.marketplacePreview == 'true'
         shell: pwsh
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
-          $publishArgs = @('vsce', 'publish', '--packagePath', '${{ steps.meta.outputs.artifact }}', '-p', $env:VSCE_PAT)
+          # Marketplace Trusted Publishing (OIDC); needs the policy for this repository and workflow file.
+          $publishArgs = @('vsce', 'publish', '--packagePath', '${{ steps.meta.outputs.artifact }}', '--oidc')
           if ('${{ steps.meta.outputs.marketplacePreview }}' -eq 'true') {
             $publishArgs += @('--pre-release', '--allow-proposed-apis', 'languageModelSystem')
           }
           npx @publishArgs
+          if ($LASTEXITCODE -ne 0) { throw "vsce publish failed (exit $LASTEXITCODE)." }
 
       - name: Create GitHub release with VSIX
         if: startsWith(github.ref, 'refs/tags/')

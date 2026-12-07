@@ -443,7 +443,7 @@ node scripts/verify-vsix-contents.js artifacts/vsix/copilot-scheduler-allfix-lif
 - GitHub Actions が `npm ci`、`npm run compile`、`npm test`、`.vsix` 作成、VS Code Marketplace 公開、GitHub Release への `.vsix` 添付まで実行します。
 - 公開前の確認は、対象ブランチで `Publish Extension` を `publish=false`（既定値）として手動起動します。全ゲート成功後にバージョンタグをpushします。ブランチ・タグをまたいでジョブは直列化されます。明示的な `publish=true` はMarketplaceのみへ公開し、GitHub Releaseには対応するタグが必要です。
 - `preview/*` ブランチでは `publish=false` に加えて `package_pre_release=true` を指定すると、公開せずにMarketplace Pre-release版のパッケージと公開適格性を検証できます。
-- 利用前に repository secret `VSCE_PAT` を設定してください。
+- 公開は Marketplace の Trusted Publishing（OIDC、`vsce publish --oidc`）を使います。publisher `yamapan` に、このリポジトリとワークフローファイル `publish-marketplace.yml` 用のポリシーを登録済みで、ジョブには `id-token: write` が必要です。ワークフローファイル名を変えるときは、先に https://marketplace.visualstudio.com/manage のポリシーを更新してください。repository secret `VSCE_PAT` は使いません。全組織共通 PAT は 2027-01-27 以降使えなくなります。
 - Pre-release版は、`package.json` と一致する `marketplace-preview-vX.Y.Z` タグで公開します。ワークフローが `--pre-release` を付けてパッケージ化・公開します。公開検査の例外は、明示承認された `languageModelSystem` 提案だけです。実行時の許可付与やMarketplace受理を保証するものではなく、拒否時は原因を調べ、全API許可や検査無効化では迂回しません。
 - `preview-vX.Y.Z` タグはGitHub専用のビルド（VSIX添付、Marketplaceには公開しない）を作成します。 `preview/*` ブランチでの手動 `publish=true` は拒否されます。公開はタグのpushで行います。
 
