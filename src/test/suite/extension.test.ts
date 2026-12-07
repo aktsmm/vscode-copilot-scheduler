@@ -2339,32 +2339,14 @@ suite("Per-occurrence execution isolation", () => {
       await __testOnly.executeTask({ ...base, allowSchedulerTools: true }, "manual", undefined, deps);
       assert.deepStrictEqual(options.map((item) => item.schedulerTools?.()), [undefined, undefined, provider]);
 
-      // A window without the tools must stop the run instead of sending it without them.
+      // A window without the tools still runs the task, just without them.
       __testOnly.setSchedulerToolsFactoryForTests(undefined);
-      await assert.rejects(
-        __testOnly.executeTask({ ...base, allowSchedulerTools: true }, "manual", undefined, deps),
-        (error: unknown) =>
-          error instanceof Error && error.message === messages.schedulerToolsUnavailable(),
-      );
-      assert.strictEqual(options.length, 3);
+      await __testOnly.executeTask({ ...base, allowSchedulerTools: true }, "manual", undefined, deps);
+      assert.strictEqual(options.length, 4);
+      assert.strictEqual(options[3].schedulerTools, undefined);
     } finally {
       __testOnly.setSchedulerToolsFactoryForTests(undefined);
     }
-  });
-
-  test("saving a task refuses scheduler tools together with an existing chat or the Copilot CLI", async () => {
-    const { __testOnly } = await import("../../extension");
-    const chatId = "ab".repeat(32);
-    const refuses = (data: Record<string, unknown>, message: string) =>
-      assert.rejects(
-        __testOnly.resolveWebviewTargetChatBinding(data),
-        (error: unknown) => error instanceof Error && error.message === message,
-      );
-    await refuses({ allowSchedulerTools: true, useCopilotCli: true }, messages.schedulerToolsRequireAgentHost());
-    await refuses({ allowSchedulerTools: true, targetChatId: chatId }, messages.schedulerToolsRequireNewSession());
-    // Without the option, or with nothing bound, saving is unaffected.
-    assert.deepStrictEqual(await __testOnly.resolveWebviewTargetChatBinding({ useCopilotCli: true }), {});
-    assert.deepStrictEqual(await __testOnly.resolveWebviewTargetChatBinding({ allowSchedulerTools: true }), {});
   });
 
   test("a test run offers the scheduler tools only when its form asks for them", async () => {
@@ -2382,10 +2364,11 @@ suite("Per-occurrence execution isolation", () => {
       await __testOnly.handleTestPromptAction({ prompt: "plain" });
       await __testOnly.handleTestPromptAction({ prompt: "tools", allowSchedulerTools: true });
       assert.deepStrictEqual(options.map((item) => item.schedulerTools?.()), [undefined, provider]);
-      // Without the tools in this window the test run stops before anything is sent.
+      // Without the tools in this window the test run goes ahead without them.
       __testOnly.setSchedulerToolsFactoryForTests(undefined);
       await __testOnly.handleTestPromptAction({ prompt: "tools", allowSchedulerTools: true });
-      assert.strictEqual(options.length, 2);
+      assert.strictEqual(options.length, 3);
+      assert.strictEqual(options[2].schedulerTools, undefined);
     } finally {
       __testOnly.swapCopilotExecutorForTests(previous);
       __testOnly.setSchedulerToolsFactoryForTests(undefined);

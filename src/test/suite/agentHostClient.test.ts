@@ -1461,27 +1461,29 @@ suite("Agent Host client", () => {
     }
   });
 
-  test("refuses to run when the host does not take the client tools, before sending anything", async () => {
+  test("runs without the tools when the host does not take them, and says so", async () => {
     for (const clientTools of ["ignore", "reject"] as const) {
       const host = await startFakeHost(tmp, { clientTools });
+      let unavailable = 0;
       try {
-        await assert.rejects(
-          runAgentHostTurn({
-            ...baseRequest(host.endpoint),
-            clientTools: {
-              definitions: [{ name: "probe" }],
-              execute: async () => ({ success: true, text: "ok" }),
-            },
-          }),
-          (error: unknown) => error instanceof AgentHostError && error.kind === "unsupported",
-        );
-        assert.ok(!dispatchedTypes(host).includes("chat/pendingMessageSet"));
+        const result = await runAgentHostTurn({
+          ...baseRequest(host.endpoint),
+          clientTools: {
+            definitions: [{ name: "probe" }],
+            execute: async () => ({ success: true, text: "ok" }),
+          },
+          onClientToolsUnavailable: () => { unavailable++; },
+        });
+        assert.ok(result.sessionUri);
+        assert.strictEqual(unavailable, 1);
+        const types = dispatchedTypes(host);
+        assert.ok(types.includes("chat/pendingMessageSet"), "the task itself still runs");
+        assert.ok(types.includes("session/activeClientRemoved"), "the half-made registration is withdrawn");
       } finally {
         await host.close();
       }
     }
   });
-
   suite("endpoint registry", () => {
     const writeEntry = (name: string, entry: Record<string, unknown>) => {
       const dir = path.join(tmp, "agent-host", "local-endpoint", "entries");

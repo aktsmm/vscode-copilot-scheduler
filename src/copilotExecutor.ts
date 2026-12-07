@@ -766,21 +766,6 @@ export class CopilotExecutor {
       );
     }
 
-    // The tools exist only in a session this run starts or continues, so no other route can honour them.
-    if (
-      options?.schedulerTools &&
-      (hasExplicitTarget || options.useCopilotCli === true)
-    ) {
-      return this.warnAndThrow(
-        createPromptBlockedError(
-          messages.schedulerToolsRequireAgentHost(),
-          "agentHostUnavailable",
-        ),
-        processedPrompt,
-        options,
-      );
-    }
-
     // The CLI route needs a model to apply; without one the chat route is used as before.
     if (options?.useCopilotCli === true && (options.model ?? "").trim()) {
       if (options.dispatchGuard && !options.allowUnguardedFallback) {
@@ -813,16 +798,14 @@ export class CopilotExecutor {
     // Get chat session behavior and command delay factor once per execution
     const config = vscode.workspace.getConfiguration("copilotScheduler");
     if (
-      (hasExplicitTarget || options?.agentHostWorkspaceMode || options?.schedulerTools) &&
+      (hasExplicitTarget || options?.agentHostWorkspaceMode) &&
       resolveExecutionRoute(config) !== "agentHost"
     ) {
       return this.warnAndThrow(
         createPromptBlockedError(
-          options?.schedulerTools
-            ? messages.schedulerToolsRequireAgentHost()
-            : hasExplicitTarget
-              ? messages.targetChatRequiresAgentHost()
-              : messages.agentHostWorkspaceUnavailable(""),
+          hasExplicitTarget
+            ? messages.targetChatRequiresAgentHost()
+            : messages.agentHostWorkspaceUnavailable(""),
           "agentHostUnavailable",
         ),
         routing.legacyPrompt,
@@ -1087,7 +1070,6 @@ export class CopilotExecutor {
     let failOnFallback =
       hasExplicitTarget ||
       !!options?.agentHostWorkspaceMode ||
-      !!options?.schedulerTools ||
       options?.preventAgentHostFallback === true ||
       config.get<string>("executionFallback", "chat") === "fail";
     const decline = async (rawDetail: string) => {
@@ -1099,9 +1081,9 @@ export class CopilotExecutor {
       if (failOnFallback) {
         await this.warnAndThrow(
           createPromptBlockedError(
-            options?.agentHostWorkspaceMode && !hasExplicitTarget && !options?.schedulerTools
+            options?.agentHostWorkspaceMode && !hasExplicitTarget
               ? messages.agentHostWorkspaceUnavailable(detail)
-              : options?.preventAgentHostFallback === true || hasExplicitTarget || options?.schedulerTools
+              : options?.preventAgentHostFallback === true || hasExplicitTarget
                 ? messages.agentHostFallbackPrevented(detail)
                 : messages.agentHostNotUsed(detail),
             "agentHostUnavailable",
@@ -1226,9 +1208,11 @@ export class CopilotExecutor {
       ? CopilotExecutor.agentHostSessions.get(sessionKey)
       : undefined;
     failOnFallback ||= !!selectedSession;
-    if (options?.schedulerTools && selectedSession) {
-      // A continued session is reached by queueing a message, which cannot carry client tools.
-      return decline('a continued session cannot offer scheduler tools; set the task\'s chat session to "new"');
+    // A continued session or bound chat is reached by queueing a message, which cannot carry client tools.
+    const offerSchedulerTools =
+      !!options?.schedulerTools && !selectedSession && !hasExplicitTarget;
+    if (options?.schedulerTools && !offerSchedulerTools) {
+      logDebug("[CopilotScheduler] Scheduler tools skipped: this route cannot offer them.");
     }
     const ambiguousWorkspaceMode =
       workspaceModeActive && !requestedCwd && workspaceFolders.length !== 1;
@@ -1294,7 +1278,13 @@ export class CopilotExecutor {
           uri: toFileUri(filePath),
         })),
         autoApprove,
-        ...(options?.schedulerTools ? { clientTools: options.schedulerTools() } : {}),
+        ...(offerSchedulerTools && options?.schedulerTools
+          ? {
+              clientTools: options.schedulerTools(),
+              onClientToolsUnavailable: () =>
+                logDebug("[CopilotScheduler] Scheduler tools skipped: the Agent Host did not accept them."),
+            }
+          : {}),
         ...(agentHostTimeout.runMs !== undefined
           ? { timeoutMs: agentHostTimeout.runMs }
           : {}),

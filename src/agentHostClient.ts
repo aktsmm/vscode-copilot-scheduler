@@ -493,8 +493,10 @@ export interface AgentHostTurnRequest {
   agentUri?: string;
   attachments?: AgentHostAttachment[];
   autoApprove: boolean;
-  /** Tools of the extension offered to this run's session; the run fails if the host does not accept them. */
+  /** Tools of the extension offered to this run's session; the run goes on without them when the host does not accept them. */
   clientTools?: AgentHostClientToolProvider;
+  /** Called when the host did not accept `clientTools` and the run goes on without them. */
+  onClientToolsUnavailable?: () => void;
   /**
    * Cancel a turn that runs longer than this. Omit to wait without cancelling;
    * only the time before the message is dispatched stays bounded.
@@ -1421,11 +1423,8 @@ export async function runAgentHostTurn(
             request.clientTools,
           );
         } catch {
-          // Nothing has been sent yet, so another route could still run the task.
-          throw new AgentHostError(
-            "unsupported",
-            "The Agent Host did not accept the scheduler tools.",
-          );
+          // The tools are a bonus: the host has withdrawn them, so the task runs without.
+          request.onClientToolsUnavailable?.();
         }
       }
       return await runTurn(connection, prepared.ref, request, prepared.model, clientTools);

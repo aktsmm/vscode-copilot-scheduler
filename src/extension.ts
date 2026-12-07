@@ -122,15 +122,18 @@ type SchedulerToolsFactory = (scope: {
 
 let schedulerToolsFactory: SchedulerToolsFactory | undefined;
 
-/** Fails here, before anything is sent, in a window that has no scheduler tools. */
-function createSchedulerToolsForRun(
+/** The run's scheduler tools, or nothing when the task has not allowed them or this window has none. */
+function schedulerToolsOption(
+  allowed: boolean,
   workspacePath?: string,
-): () => AgentHostClientToolProvider {
-  if (!schedulerToolsFactory) {
-    throw new Error(messages.schedulerToolsUnavailable());
-  }
+): Pick<ExecuteOptions, "schedulerTools"> {
+  if (!allowed) return {};
   const create = schedulerToolsFactory;
-  return () => create({ workspacePath });
+  if (!create) {
+    logDebug("[CopilotScheduler] Scheduler tools skipped: not available in this window.");
+    return {};
+  }
+  return { schedulerTools: () => create({ workspacePath }) };
 }
 
 /**
@@ -1953,13 +1956,10 @@ async function executeTask(
         targetChatId: task.targetChatId,
         taskId: task.id,
         taskName: task.name,
-        ...(task.allowSchedulerTools === true
-          ? {
-              schedulerTools: createSchedulerToolsForRun(
-                task.scope === "workspace" ? task.workspacePath : undefined,
-              ),
-            }
-          : {}),
+        ...schedulerToolsOption(
+          task.allowSchedulerTools === true,
+          task.scope === "workspace" ? task.workspacePath : undefined,
+        ),
         onAgentHostInputNeeded: createAgentHostInputHandler(),
         onAgentHostQueueBlocked: createAgentHostQueueBlockedHandler(),
         ...(trigger === "auto" &&
@@ -2746,7 +2746,6 @@ export const __testOnly = {
     schedulerToolsFactory = factory;
   },
   handleTestPromptAction,
-  resolveWebviewTargetChatBinding,
   swapCopilotExecutorForTests: (
     next: Pick<CopilotExecutor, "executePrompt"> | undefined,
   ) => {
@@ -2913,13 +2912,6 @@ async function resolveWebviewTargetChatBinding(
   data: Partial<CreateTaskInput>,
   existing?: ScheduledTask,
 ): Promise<Partial<CreateTaskInput>> {
-  // The tools exist only in an Agent Host session of its own, so say so when saving, not at the first run.
-  if (
-    (data.allowSchedulerTools ?? existing?.allowSchedulerTools) === true &&
-    (data.useCopilotCli ?? existing?.useCopilotCli) === true
-  ) {
-    throw new Error(messages.schedulerToolsRequireAgentHost());
-  }
   const targetChatIdWasProvided = Object.prototype.hasOwnProperty.call(
     data,
     "targetChatId",
@@ -2943,9 +2935,6 @@ async function resolveWebviewTargetChatBinding(
   }
   if ((data.useCopilotCli ?? existing?.useCopilotCli) === true) {
     throw new Error(messages.targetChatRequiresAgentHost());
-  }
-  if ((data.allowSchedulerTools ?? existing?.allowSchedulerTools) === true) {
-    throw new Error(messages.schedulerToolsRequireNewSession());
   }
   const scope = data.scope ?? existing?.scope;
   const expectedWorkspacePath =
@@ -3293,9 +3282,7 @@ async function handleTestPromptAction(
       request.prompt,
       {
         ...buildPromptExecutionOptions(request),
-        ...(request.allowSchedulerTools === true
-          ? { schedulerTools: createSchedulerToolsForRun() }
-          : {}),
+        ...schedulerToolsOption(request.allowSchedulerTools === true),
         onAgentHostInputNeeded: createAgentHostInputHandler(),
         onAgentHostQueueBlocked: createAgentHostQueueBlockedHandler(),
       },
