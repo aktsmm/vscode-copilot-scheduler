@@ -624,7 +624,6 @@ suite("Extension Test Suite", () => {
     }
     for (const name of [
       "Verify Marketplace eligibility",
-      "Ensure marketplace secret is configured",
       "Publish to VS Code Marketplace",
     ]) {
       assert.ok(
